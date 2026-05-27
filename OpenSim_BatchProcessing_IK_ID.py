@@ -524,7 +524,6 @@ def generate_id_xml(ID_template_file, model_file, output_xml, ID_output_path, tr
     # Modify time range
     for elem in root.iter("time_range"):
         elem.text = f"{timerange[0]} {timerange[1]}"
-        print(f"{timerange[0]} {timerange[1]}")
 
     # Modify External loads file
     if ExternalLoads:
@@ -609,7 +608,6 @@ else:
                 filetrc = os.path.join(mot_path, f"../../{trial}_markers.trc")
                 time = read_trc(filetrc)[1]
                 timerange = [time[0], time[-1]]
-                print(timerange)
                 ID_xml_file = os.path.join(ID_output_path, f"setup/{trial}_ID_setup.xml")
                 if ExternalLoads.get():
                     ExternalLoads_xml_file = os.path.join(ID_output_path, f"setup/{trial}_ExternalLoads.xml")

@@ -4,6 +4,7 @@ import scipy.signal
 import opensim as osim
 import numpy as np
 from tkinter import filedialog
+from scipy.interpolate import CubicSpline
 
 """
 Run this code to convert c3d files to trc and mot files for opensim.
@@ -35,7 +36,7 @@ def convert_c3d(c3d_dir, c3d_file):
         
     # Write marker data to .trc file
     trcAdapter = osim.TRCFileAdapter()
-    trcAdapter.write(markers, os.path.join(c3d_dir, c3d_file.replace('.c3d','.trc')))
+    trcAdapter.write(markers, os.path.join(c3d_dir, c3d_file.replace('.c3d','_markers.trc')))
             
     # Get force data from c3d file
     forces = adapter.getForcesTable(tables)
@@ -64,7 +65,7 @@ def convert_c3d(c3d_dir, c3d_file):
                 vec[j]=osim.Vec3(0,0,0)
         forces.setRowAtIndex(i,vec)
 
-     # Rotate forces (Assumes that z is pointing up vertically in QTM)
+     # Rotate forces (Assumes that z is pointing up vertically in C3D)
     rotate_data_table(forces, [1, 0, 0], 90)
     rotate_data_table(forces, [0, 1, 0], 180)
     rotate_data_table(forces, [0, 0, 1], 180)
@@ -85,11 +86,17 @@ def convert_c3d(c3d_dir, c3d_file):
     # construct the matrix of the forces (forces, moments, torques / right and left)
     # (type opensim.Matrix)
     forces_task_np = np.array(list_mat)
-    forces_task_mat = osim.Matrix(len(t), 18)
+
+    # Resample force data to mocap frequency
+    mocap_freq = 100  #Hz
+    cs = CubicSpline(t, forces_task_np, axis=2)
+    t_down = np.linspace(t[0], np.floor(t[-1]*100)/100, round(t[-1]*mocap_freq))
+    forces_interp = cs(t_down)
+    forces_task_mat = osim.Matrix(len(t_down), 18)
     for n in range(6):
         for j in range(3):
-            for i in range(len(t)):
-                forces_task_mat.set(i, 3 * n + j, forces_task_np[n, j, i])
+            for i in range(len(t_down)):
+                forces_task_mat.set(i, 3 * n + j, forces_interp[n, j, i])
 
     # export forces
     labels_list = ['L_ground_force_vx', 'L_ground_force_vy', 'L_ground_force_vz',
@@ -98,9 +105,9 @@ def convert_c3d(c3d_dir, c3d_file):
                 'R_ground_force_vx', 'R_ground_force_vy', 'R_ground_force_vz',
                 'R_ground_force_px', 'R_ground_force_py', 'R_ground_force_pz',
                 'R_ground_torque_x', 'R_ground_torque_y', 'R_ground_torque_z']
-    force_sto = create_opensim_storage(t, forces_task_mat, labels_list)
+    force_sto = create_opensim_storage(t_down, forces_task_mat, labels_list)
     force_sto.setName('GRF')
-    force_sto.printResult(force_sto, c3d_file.replace('.c3d',''), c3d_dir, 0.001, '.mot')
+    force_sto.printResult(force_sto, c3d_file.replace('.c3d',''), c3d_dir, 0.01, '_forces.mot')
 
 def rotate_data_table(table, axis, deg):
     """
@@ -183,7 +190,7 @@ def main_gui():
         main(selected_type)
 
     root = tk.Tk()
-    root.title("Select File Type")
+    root.title("Select File/Folder")
     tk.Label(root, text="Choose the file or folder you want to process:").pack(pady=10)
 
     tk.Button(root, text="File", command=lambda: select_file_type("file"), width=20).pack(pady=5)
@@ -199,6 +206,7 @@ def main(file_type):
     if file_type == 'file':
         c3d_file = filedialog.askopenfilename(title="Select a c3d file", filetypes=[("c3d only", "*.c3d")])
         convert_c3d(os.path.dirname(c3d_file), os.path.basename(c3d_file))
+        print(f"Finished converting file: {c3d_file}")
 
     if file_type == 'folder':
         # c3d_dir = args.c3d_dir
@@ -207,6 +215,8 @@ def main(file_type):
         for file_name in os.listdir(c3d_dir):
             if file_name.endswith('.c3d'):
                 convert_c3d(c3d_dir, file_name)
+                print(f"Converted file: {file_name}")
+        print(f"Finished converting folder: {c3d_dir}")
 
     sys.exit()
 
