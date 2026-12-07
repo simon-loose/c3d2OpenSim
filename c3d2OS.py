@@ -17,9 +17,12 @@ python C3D2OS.py
 """
 FilterOrder = 4
 CutoffFrequency = 12
+#opensim coordinates expressed in recorded coordinate frame (only edit if custom lab is selected)
+NewXInOldFrame = np.array([0,1,0], dtype=float).T
+NewYInOldFrame = np.array([0,0,1], dtype=float).T
+NewZInOldFrame = np.array([1,0,0], dtype=float).T
 
-
-def convert_c3d(c3d_dir, c3d_file):
+def convert_c3d(c3d_dir, c3d_file, RotMatrix):
 
     FORCE_THRESHOLD = 10 # Force data will be set to zero if below threshold
 
@@ -32,8 +35,9 @@ def convert_c3d(c3d_dir, c3d_file):
     markers = adapter.getMarkersTable(tables)
 
     # Rotate marker data
-    rotate_data_table(markers, [1, 0, 0], -90) # Assumes that z is pointing up vertically in Vicon
-        
+    rotate_data_table(markers, RotMatrix) # Assumes that z is pointing up vertically in Vicon
+    # rotate_data_table(markers, [1, 0, 0], -90) # Assumes that z is pointing up vertically in Vicon
+
     # Write marker data to .trc file
     trcAdapter = osim.TRCFileAdapter()
     trcAdapter.write(markers, os.path.join(c3d_dir, c3d_file.replace('.c3d','_markers.trc')))
@@ -66,9 +70,11 @@ def convert_c3d(c3d_dir, c3d_file):
         forces.setRowAtIndex(i,vec)
 
      # Rotate forces (Assumes that z is pointing up vertically in C3D)
-    rotate_data_table(forces, [1, 0, 0], 90)
-    rotate_data_table(forces, [0, 1, 0], 180)
-    rotate_data_table(forces, [0, 0, 1], 180)
+    rotate_data_table(forces, RotMatrix)
+    # rotate_data_table(forces, [1, 0, 0], 90)
+    # rotate_data_table(forces, [0, 1, 0], 180)
+    # rotate_data_table(forces, [0, 0, 1], 180)
+    # forces = forces * RotMatrix
 
     # conversion of unit (f -> N, p -> mm, tau -> Nmm)
     mm_to_m(forces, 'p1')
@@ -109,11 +115,14 @@ def convert_c3d(c3d_dir, c3d_file):
     force_sto.setName('GRF')
     force_sto.printResult(force_sto, c3d_file.replace('.c3d',''), c3d_dir, 0.01, '_forces.mot')
 
-def rotate_data_table(table, axis, deg):
+def rotate_data_table(table, Rmatrix):
     """
     Efficiently rotate data in an OpenSim Table.
     """
-    R = osim.Rotation(np.deg2rad(deg), osim.Vec3(axis[0], axis[1], axis[2]))
+    R = osim.Rotation(osim.Mat33(Rmatrix[0,0],Rmatrix[0,1],Rmatrix[0,2],
+                                 Rmatrix[1,0],Rmatrix[1,1],Rmatrix[1,2],
+                                 Rmatrix[2,0],Rmatrix[2,1],Rmatrix[2,2]))
+    # R = osim.Rotation(np.deg2rad(deg), osim.Vec3(axis[0], axis[1], axis[2]))
     for i in range(table.getNumRows()):
         vec = table.getRowAtIndex(i)
         vec_rotated = R.multiply(vec)
@@ -184,37 +193,65 @@ def list_to_osim_array_str(list_str):
     return arr
 # start convert_c3d when running directly from command line
 
-def main_gui():
-    def select_file_type(selected_type):
+
+
+def select_RotMatrix():
+
+    RotMatrix = None
+    def select_lab(Lab):
+        nonlocal RotMatrix
+        if Lab == "BW":
+            RotMatrix = np.array([[0, 0, 1], [1, 0, 0], [0, 1, 0]], dtype=float).T
+        elif Lab == "CAREN":
+            RotMatrix = np.array([[0, 0, -1], [-1, 0, 0], [0, 1, 0]], dtype=float).T
+        elif Lab == "custom":
+            RotMatrix = np.column_stack((NewXInOldFrame, NewYInOldFrame, NewZInOldFrame))
         root.destroy()
-        main(selected_type)
+    root = tk.Tk()
+    root.title("Select Lab")
+    tk.Label(root, text="Choose the lab in which data was recorded:").pack(pady=15)
+    tk.Button(root, text="BW", command=lambda: select_lab("BW"), width=20).pack(pady=5)
+    tk.Button(root, text="CAREN", command=lambda: select_lab("CAREN"), width=20).pack(pady=5)
+    tk.Button(root, text="Custom", command=lambda: select_lab("custom"), width=20).pack(pady=5)
+    root.mainloop()
+
+    return RotMatrix
+
+def main_gui():
+    Matrix = select_RotMatrix()
+    def select_file_type(selected_type, RotationMatrix):
+        root.destroy()
+        main(selected_type, RotationMatrix)
 
     root = tk.Tk()
     root.title("Select File/Folder")
     tk.Label(root, text="Choose the file or folder you want to process:").pack(pady=10)
-
-    tk.Button(root, text="File", command=lambda: select_file_type("file"), width=20).pack(pady=5)
-    tk.Button(root, text="Folder", command=lambda: select_file_type("folder"), width=20).pack(pady=5)
-
+    tk.Button(root, text="File", command=lambda: select_file_type("file", Matrix), width=20).pack(pady=5)
+    tk.Button(root, text="Folder", command=lambda: select_file_type("folder", Matrix), width=20).pack(pady=5)
     root.mainloop()
 
+     # = tk.StringVar()
 
-def main(file_type):
+
+def main(file_type, RotMatrix):
     root = tk.Tk()
     root.withdraw()
 
     if file_type == 'file':
         c3d_file = filedialog.askopenfilename(title="Select a c3d file", filetypes=[("c3d only", "*.c3d")])
-        convert_c3d(os.path.dirname(c3d_file), os.path.basename(c3d_file))
+
+        print(f"Converting file: {c3d_file}")
+        convert_c3d(os.path.dirname(c3d_file), os.path.basename(c3d_file), RotMatrix)
         print(f"Finished converting file: {c3d_file}")
 
     if file_type == 'folder':
         # c3d_dir = args.c3d_dir
         c3d_dir = filedialog.askdirectory(title="Select a folder containing c3d files")
+        print(f"Converting folder: {c3d_dir}")
         # Your existing code to process C3D files
         for file_name in os.listdir(c3d_dir):
             if file_name.endswith('.c3d'):
-                convert_c3d(c3d_dir, file_name)
+                convert_c3d(c3d_dir, file_name, RotMatrix)
                 print(f"Converted file: {file_name}")
         print(f"Finished converting folder: {c3d_dir}")
 
@@ -223,5 +260,4 @@ def main(file_type):
 # Ensure your existing functions like convert_c3d are included here
 
 
-if __name__ == '__main__':
-    main_gui()
+main_gui()

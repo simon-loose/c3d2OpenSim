@@ -18,7 +18,7 @@ Steps:
 - Select options (run IK/ID and suboptions)
 - Select template xml file(s)
 - Select folder with .trc files (or .mot files for ID only) to process
-- Click "OK" to start processing
+- Click "Run" to start processing
 - Wait for code to finish and check if errors were thrown during batch processing
 
 This code assumes the following folder structure (if it does not exist, it will be created):
@@ -237,7 +237,7 @@ ExternalLoads_check = tk.Checkbutton(
 ExternalLoads_check.pack()
 
 # Submit button
-tk.Button(tkroot, text="OK", command=submit).pack()
+tk.Button(tkroot, text="Run", command=submit).pack()
 
 tkroot.mainloop()
 
@@ -572,7 +572,7 @@ if IK.get():
             mot = os.path.join(IK_output_path, f"{trial}_coordinates.mot")
             ik_output_trc = os.path.join(IK_output_path, f"setup/IK_Markers_{trial}_ik_model_marker_locations.sto")
             generate_ik_xml(IK_template_path, model_path, trc_path, IK_xml_file, trial, mot, f"IK_Markers_{trial}", timerange)
-            model = opensim.Model(model_path)
+            # model = opensim.Model(model_path)       #Delete this line? Does nothing?
             try:
                 run_inverse_kinematics(IK_xml_file)
             except Exception as e:
@@ -582,23 +582,37 @@ if IK.get():
             if MarkerErrors.get():
                 trc_file_path = os.path.join(trc_path, folderfile)
                 run_markerErrors(trc_file_path, ik_output_trc, trial)
-    if ID.get():
-        for folderfile in os.listdir(trc_path):
-            if folderfile.endswith("_forces.mot"):
-                trial = os.path.splitext(os.path.basename(folderfile))[0][:-7]
+            if ID.get():
                 ID_xml_file = os.path.join(ID_output_path, f"setup/{trial}_ID_setup.xml")
                 if ExternalLoads.get():
                     ExternalLoads_xml_file = os.path.join(ID_output_path, f"setup/{trial}_ExternalLoads.xml")
                     generate_loads_xml(ExternalLoads_template_path.get(), ExternalLoads_xml_file, trc_path)
-                generate_id_xml(ID_template_path, model_path, ID_xml_file, ID_output_path, trial, timerange)
+                generate_id_xml(ID_template_path, model_path, ID_xml_file, ID_output_path, trial, timerange, ExternalLoads.get())
                 try:
                     run_inverse_dynamics(ID_xml_file)
                 except Exception as e:
                     print(f"❌ Error: ID failed for {ID_xml_file}")
                     print(f"   Reason: {e}")
                     continue
-    else:
-        print("Skipped ID")
+            else:
+                print("Skipped ID")
+    # if ID.get():
+    #     for folderfile in os.listdir(trc_path):
+    #         if folderfile.endswith("_forces.mot"):
+    #             trial = os.path.splitext(os.path.basename(folderfile))[0][:-7]
+    #             ID_xml_file = os.path.join(ID_output_path, f"setup/{trial}_ID_setup.xml")
+    #             if ExternalLoads.get():
+    #                 ExternalLoads_xml_file = os.path.join(ID_output_path, f"setup/{trial}_ExternalLoads.xml")
+    #                 generate_loads_xml(ExternalLoads_template_path.get(), ExternalLoads_xml_file, trc_path)
+    #             generate_id_xml(ID_template_path, model_path, ID_xml_file, ID_output_path, trial, timerange, ExternalLoads.get())
+    #             try:
+    #                 run_inverse_dynamics(ID_xml_file)
+    #             except Exception as e:
+    #                 print(f"❌ Error: ID failed for {ID_xml_file}")
+    #                 print(f"   Reason: {e}")
+    #                 continue
+    # else:
+    #     print("Skipped ID")
 else:
     print("Skipped IK")
     if ID.get():
